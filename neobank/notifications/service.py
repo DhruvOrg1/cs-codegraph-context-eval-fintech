@@ -36,3 +36,9 @@ class NotificationService:
             "card authorization declined notice sent",
             extra={"account_id": account_id, "merchant_name": merchant_name},
         )
+
+    def send_card_refund_confirmation(self, account_id: int, refund_amount_cents: int) -> None:
+        logger.info(
+            "card refund confirmation sent",
+            extra={"account_id": account_id, "refund_amount_cents": refund_amount_cents},
+        )

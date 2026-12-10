@@ -4,7 +4,12 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from neobank.cards.service import CardNotActiveError, CardService, DailyLimitExceededError
+from neobank.cards.service import (
+    CardNotActiveError,
+    CardService,
+    DailyLimitExceededError,
+    RefundExceedsCapturedAmountError,
+)
 
 router = APIRouter(prefix="/cards", tags=["cards"])
 
@@ -22,6 +27,10 @@ class AuthorizeRequest(BaseModel):
 
 class CaptureRequest(BaseModel):
     final_amount_cents: int
+
+
+class RefundRequest(BaseModel):
+    refund_amount_cents: int
 
 
 def get_cards_router(cards: CardService) -> APIRouter:
@@ -48,6 +57,14 @@ def get_cards_router(cards: CardService) -> APIRouter:
     @router.post("/authorizations/{authorization_id}/capture")
     def capture(authorization_id: int, request: CaptureRequest):
         cards.capture_authorization(authorization_id, request.final_amount_cents)
+        return {"ok": True}
+
+    @router.post("/authorizations/{authorization_id}/refund")
+    def refund(authorization_id: int, request: RefundRequest):
+        try:
+            cards.refund_captured_authorization(authorization_id, request.refund_amount_cents)
+        except RefundExceedsCapturedAmountError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"ok": True}
 
     @router.post("/authorizations/{authorization_id}/void")

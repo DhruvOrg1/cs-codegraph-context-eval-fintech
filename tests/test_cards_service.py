@@ -53,6 +53,12 @@ class FakeCardRepository:
     def mark_authorization_voided(self, authorization_id):
         self._authorizations[authorization_id].status = AuthorizationStatus.VOIDED
 
+    def record_refund(self, authorization_id, refund_amount_cents, new_total_refunded_cents):
+        auth = self._authorizations[authorization_id]
+        auth.total_refunded_cents = new_total_refunded_cents
+        if new_total_refunded_cents >= auth.amount_cents:
+            auth.status = AuthorizationStatus.REFUNDED
+
     def sum_held_authorizations(self, card_id):
         return sum(
             a.amount_cents for a in self._authorizations.values()
@@ -130,6 +136,16 @@ def test_capture_earns_cashback(setup):
     cards.capture_authorization(authorization.id, final_amount_cents=100_00)
     paid_cents = cards.pay_out_cashback(1)
     assert paid_cents == 300  # 3% of 10000 cents
+
+
+def test_full_refund_reverses_captured_amount(setup):
+    cards, accounts, ledger, card = setup
+    authorization = cards.authorize_transaction(card.id, 50_00, "Electronics Store")
+    cards.capture_authorization(authorization.id, final_amount_cents=50_00)
+    assert ledger.get_balance(1) == 5_000_00 - 50_00
+
+    cards.refund_captured_authorization(authorization.id, refund_amount_cents=50_00)
+    assert ledger.get_balance(1) == 5_000_00
 
 
 def test_void_releases_hold_without_posting(setup):
