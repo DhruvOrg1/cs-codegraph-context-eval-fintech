@@ -49,8 +49,8 @@ class TransferService:
         if existing is not None:
             return existing
 
-        self._accounts.require_active_account(from_account_id)
-        self._accounts.require_active_account(to_account_id)
+        self._accounts.require_active_account(from_account_id, action_description="internal transfer")
+        self._accounts.require_active_account(to_account_id, action_description="internal transfer")
 
         if self._fraud_service is not None:
             decision = self._fraud_service.evaluate_transfer(
@@ -94,7 +94,7 @@ class TransferService:
         if existing is not None:
             return existing
 
-        self._accounts.require_active_account(from_account_id)
+        self._accounts.require_active_account(from_account_id, action_description="external transfer")
 
         if self._fraud_service is not None:
             decision = self._fraud_service.evaluate_transfer(

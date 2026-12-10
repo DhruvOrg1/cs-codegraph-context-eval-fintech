@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from neobank.accounts.service import AccountNotActiveError
 from neobank.ledger.posting_engine import InsufficientFundsError
 from neobank.payments.service import TransferRejectedError, TransferService
 
@@ -32,7 +33,7 @@ def get_payments_router(payments: TransferService) -> APIRouter:
                 request.from_account_id, request.to_account_id, request.amount_cents,
                 request.idempotency_key,
             )
-        except (TransferRejectedError, InsufficientFundsError) as exc:
+        except (TransferRejectedError, InsufficientFundsError, AccountNotActiveError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"transfer_id": transfer.id, "status": transfer.status.value}
 
@@ -43,7 +44,7 @@ def get_payments_router(payments: TransferService) -> APIRouter:
                 request.from_account_id, request.routing_number, request.amount_cents,
                 request.idempotency_key,
             )
-        except (TransferRejectedError, InsufficientFundsError) as exc:
+        except (TransferRejectedError, InsufficientFundsError, AccountNotActiveError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {"transfer_id": transfer.id, "status": transfer.status.value}
 

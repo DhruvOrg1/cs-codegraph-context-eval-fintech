@@ -77,12 +77,18 @@ class AccountService:
         self._repository.release_hold(hold_id)
         logger.info("hold released", extra={"hold_id": hold_id})
 
-    def require_active_account(self, account_id: int) -> Account:
+    def require_active_account(self, account_id: int, action_description: str) -> Account:
+        """`action_description` names what the caller was trying to do
+        (e.g. "internal transfer", "external transfer") so that the
+        resulting error -- surfaced to support agents and customers alike
+        -- says what failed, not just which account."""
         account = self._repository.get_by_id(account_id)
         if account is None:
             raise ValueError(f"Unknown account {account_id}")
         if not account.accepts_debits():
-            raise AccountNotActiveError(f"Account {account_id} is {account.status.value}")
+            raise AccountNotActiveError(
+                f"Account {account_id} is {account.status.value} and cannot be used for {action_description}"
+            )
         return account
 
     def link_overdraft_protection(self, checking_account_id: int, savings_account_id: int) -> None:

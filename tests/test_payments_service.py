@@ -1,6 +1,7 @@
 import pytest
 
 from neobank.accounts.models import Account, AccountStatus, AccountType
+from neobank.accounts.service import AccountNotActiveError, AccountService
 from neobank.ledger.posting_engine import PostingEngine
 from neobank.ledger.service import LedgerService
 from neobank.notifications.service import NotificationService
@@ -33,7 +34,7 @@ class FakeAccountService:
     def __init__(self, accounts: dict[int, Account]) -> None:
         self._accounts = accounts
 
-    def require_active_account(self, account_id):
+    def require_active_account(self, account_id, action_description=""):
         account = self._accounts.get(account_id)
         if account is None or account.status != AccountStatus.ACTIVE:
             raise ValueError(f"Account {account_id} not active")
@@ -109,6 +110,22 @@ def test_idempotent_internal_transfer_replay(setup):
     second = payments.initiate_internal_transfer(1, 2, 2_000_00, "tx1")
     assert first.id == second.id
     assert ledger.get_balance(2) == 2_000_00  # not moved twice
+
+
+def test_frozen_account_error_names_the_attempted_action():
+    accounts_repo = FakeAccountRepository({
+        1: Account(id=1, customer_id=1, account_number="NB0000000001",
+                   account_type=AccountType.CHECKING, status=AccountStatus.FROZEN),
+        2: Account(id=2, customer_id=2, account_number="NB0000000002", account_type=AccountType.CHECKING),
+    })
+    ledger_repo = FakeLedgerRepository()
+    ledger = LedgerService(ledger_repo, PostingEngine(ledger_repo))
+    account_service = AccountService(accounts_repo, ledger)
+    payments = TransferService(
+        FakeTransferRepository(), account_service, ledger, NotificationService(),
+    )
+    with pytest.raises(AccountNotActiveError, match="internal transfer"):
+        payments.initiate_internal_transfer(1, 2, 1_000_00, "tx1")
 
 
 def test_transfer_blocked_by_fraud_screening(setup):
