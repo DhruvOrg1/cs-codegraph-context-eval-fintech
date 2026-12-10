@@ -12,6 +12,7 @@ from neobank.lending.underwriting import (
     UnderwritingDecision,
     UnderwritingEngine,
     allocate_payment,
+    calculate_early_payoff_amount,
     calculate_late_fee,
     generate_amortization_schedule,
 )
@@ -107,3 +108,38 @@ class LendingService:
 
     def get_loan(self, loan_id: int) -> Loan | None:
         return self._repository.get_by_id(loan_id)
+
+    def quote_early_payoff(self, loan_id: int, as_of_month: int) -> int:
+        """The amount a customer would need to pay today to close out
+        their loan entirely as of `as_of_month`, instead of continuing to
+        make scheduled payments through the full remaining term -- this
+        product carries no prepayment penalty, so paying off early always
+        saves whatever interest hadn't accrued yet."""
+        schedule = self._repository.get_schedule(loan_id)
+        remaining_scheduled_total_cents = sum(e.payment_cents for e in schedule[as_of_month - 1:])
+        early_payoff_savings_cents = calculate_early_payoff_amount(schedule, as_of_month)
+        return remaining_scheduled_total_cents - early_payoff_savings_cents
+
+    def pay_off_loan_early(self, loan_id: int, deposit_account_id: int, as_of_month: int) -> int:
+        """Closes out a loan in a single payment for less than the sum of
+        its remaining scheduled payments, crediting the customer for the
+        interest they won't end up paying. Returns the amount charged, in
+        cents."""
+        loan = self._repository.get_by_id(loan_id)
+        if loan is None or not loan.is_active():
+            raise ValueError(f"Loan {loan_id} is not active")
+
+        amount_due_cents = self.quote_early_payoff(loan_id, as_of_month)
+
+        self._ledger.postings.post_loan_repayment(
+            loan_account_id=loan.loan_account_id, deposit_account_id=deposit_account_id,
+            principal_cents=amount_due_cents, interest_cents=0,
+            idempotency_key=f"loan_early_payoff_{loan_id}_{as_of_month}",
+        )
+        self._repository.apply_principal_payment(loan_id, loan.outstanding_principal_cents)
+        self._repository.update_status(loan_id, LoanStatus.PAID_OFF)
+        logger.info(
+            "loan paid off early",
+            extra={"loan_id": loan_id, "as_of_month": as_of_month, "amount_due_cents": amount_due_cents},
+        )
+        return amount_due_cents
