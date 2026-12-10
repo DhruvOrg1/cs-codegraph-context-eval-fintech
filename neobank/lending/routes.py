@@ -28,6 +28,11 @@ class RepaymentRequest(BaseModel):
     days_late: int = 0
 
 
+class EarlyPayoffRequest(BaseModel):
+    deposit_account_id: int
+    as_of_month: int
+
+
 def get_lending_router(lending: LendingService) -> APIRouter:
     @router.post("/apply")
     def apply(request: LoanApplicationRequest):
@@ -52,5 +57,17 @@ def get_lending_router(lending: LendingService) -> APIRouter:
             request.days_late,
         )
         return {"ok": True}
+
+    @router.get("/{loan_id}/early-payoff-quote")
+    def early_payoff_quote(loan_id: int, as_of_month: int):
+        amount_due_cents = lending.quote_early_payoff(loan_id, as_of_month)
+        return {"amount_due_cents": amount_due_cents}
+
+    @router.post("/{loan_id}/early-payoff")
+    def early_payoff(loan_id: int, request: EarlyPayoffRequest):
+        amount_charged_cents = lending.pay_off_loan_early(
+            loan_id, request.deposit_account_id, request.as_of_month
+        )
+        return {"amount_charged_cents": amount_charged_cents}
 
     return router

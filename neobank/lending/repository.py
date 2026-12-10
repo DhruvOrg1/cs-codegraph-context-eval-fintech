@@ -79,6 +79,24 @@ class LoanRepository:
         finally:
             self._pool.release_connection(conn)
 
+    def get_schedule(self, loan_id: int) -> list[AmortizationScheduleEntry]:
+        conn = self._pool.acquire_connection()
+        try:
+            rows = conn.execute_parameterized(
+                "SELECT * FROM loan_schedule_entries WHERE loan_id = %s ORDER BY month ASC",
+                (loan_id,),
+            )
+            return [
+                AmortizationScheduleEntry(
+                    month=row["month"], payment_cents=row["payment_cents"],
+                    principal_cents=row["principal_cents"], interest_cents=row["interest_cents"],
+                    remaining_balance_cents=row["remaining_balance_cents"],
+                )
+                for row in rows
+            ]
+        finally:
+            self._pool.release_connection(conn)
+
     def list_overdue(self) -> list[Loan]:
         conn = self._pool.acquire_connection()
         try:
