@@ -111,6 +111,23 @@ def test_idempotent_internal_transfer_replay(setup):
     assert ledger.get_balance(2) == 2_000_00  # not moved twice
 
 
+def test_scheduled_transfer_executes_and_advances(setup):
+    from datetime import date
+
+    from neobank.payments.scheduled_transfers import RecurrenceFrequency, ScheduledTransferStatus
+
+    payments, ledger = setup
+    schedule = payments.schedule_transfer(
+        from_account_id=1, to_account_id=2, amount_cents=500_00,
+        frequency=RecurrenceFrequency.WEEKLY, scheduled_for=date(2026, 1, 1), today=date(2026, 1, 1),
+    )
+    executed = payments.run_due_scheduled_transfers(as_of=date(2026, 1, 1))
+    assert len(executed) == 1
+    assert ledger.get_balance(2) == 500_00
+    assert schedule.status == ScheduledTransferStatus.SCHEDULED
+    assert schedule.next_run_date == date(2026, 1, 8)
+
+
 def test_transfer_blocked_by_fraud_screening(setup):
     payments, ledger = setup
 
