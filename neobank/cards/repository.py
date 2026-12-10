@@ -108,6 +108,29 @@ class CardRepository:
         finally:
             self._pool.release_connection(conn)
 
+    def record_refund(self, authorization_id: int, refund_amount_cents: int, new_total_refunded_cents: int) -> None:
+        """Records a (possibly partial) refund against a captured
+        authorization. The authorization moves to REFUNDED status once
+        `new_total_refunded_cents` reaches the original captured amount;
+        otherwise it stays CAPTURED, since more of it may still be
+        refunded later."""
+        conn = self._pool.acquire_connection()
+        try:
+            rows = conn.execute_parameterized(
+                "SELECT amount_cents FROM card_authorizations WHERE id = %s", (authorization_id,)
+            )
+            fully_refunded = bool(rows) and new_total_refunded_cents >= rows[0]["amount_cents"]
+            conn.execute_parameterized(
+                "UPDATE card_authorizations SET total_refunded_cents = %s, status = %s WHERE id = %s",
+                (
+                    new_total_refunded_cents,
+                    AuthorizationStatus.REFUNDED.value if fully_refunded else AuthorizationStatus.CAPTURED.value,
+                    authorization_id,
+                ),
+            )
+        finally:
+            self._pool.release_connection(conn)
+
     def sum_held_authorizations(self, card_id: int) -> int:
         """Sum of all HELD (not yet captured or voided) authorizations for
         a card -- used to check a card's daily limit against new
@@ -138,4 +161,5 @@ class CardRepository:
             merchant_category=row.get("merchant_category", "other"),
             hold_id=row.get("hold_id"), status=AuthorizationStatus(row["status"]),
             ledger_entry_id=row.get("ledger_entry_id"),
+            total_refunded_cents=row.get("total_refunded_cents", 0),
         )

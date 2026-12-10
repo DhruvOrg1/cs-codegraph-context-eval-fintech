@@ -16,6 +16,7 @@ class AuthorizationStatus(str, Enum):
     HELD = "held"
     CAPTURED = "captured"
     VOIDED = "voided"
+    REFUNDED = "refunded"
 
 
 @dataclass
@@ -42,4 +43,8 @@ class Authorization:
     hold_id: int | None = None
     status: AuthorizationStatus = AuthorizationStatus.HELD
     ledger_entry_id: int | None = None
+    total_refunded_cents: int = 0
     created_at: datetime = field(default_factory=datetime.utcnow)
+
+    def refundable_amount_cents(self) -> int:
+        return self.amount_cents - self.total_refunded_cents

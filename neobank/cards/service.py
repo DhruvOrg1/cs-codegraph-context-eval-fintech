@@ -5,7 +5,7 @@ import logging
 from datetime import datetime
 
 from neobank.accounts.service import AccountService
-from neobank.cards.models import Authorization, Card, CardStatus
+from neobank.cards.models import Authorization, AuthorizationStatus, Card, CardStatus
 from neobank.cards.repository import CardRepository
 from neobank.cards.rewards import RewardsLedger, calculate_cashback
 from neobank.ledger.service import LedgerService
@@ -21,6 +21,10 @@ class CardNotActiveError(Exception):
 
 
 class DailyLimitExceededError(Exception):
+    pass
+
+
+class RefundExceedsCapturedAmountError(Exception):
     pass
 
 
@@ -130,6 +134,40 @@ class CardService:
             description="Monthly cashback payout",
         )
         return payout_cents
+
+    def refund_captured_authorization(self, authorization_id: int, refund_amount_cents: int) -> None:
+        """Issues a refund (full or partial) for an already-captured
+        purchase -- e.g. the customer returned one item from a
+        multi-item order. `refund_amount_cents` may be less than the
+        original captured amount; several partial refunds against the
+        same authorization are allowed as long as their total never
+        exceeds what was captured."""
+        authorization = self._repository.get_authorization(authorization_id)
+        if authorization is None:
+            raise ValueError(f"Unknown authorization {authorization_id}")
+        if authorization.status != AuthorizationStatus.CAPTURED:
+            raise ValueError(
+                f"Authorization {authorization_id} is {authorization.status.value}, not captured"
+            )
+        if refund_amount_cents > authorization.refundable_amount_cents():
+            raise RefundExceedsCapturedAmountError(
+                f"Cannot refund {refund_amount_cents} cents: only "
+                f"{authorization.refundable_amount_cents()} cents remain refundable"
+            )
+
+        self._ledger.postings.post_reversal(
+            original_entry_id=authorization.ledger_entry_id,
+            idempotency_key=f"card_refund_{authorization_id}_{refund_amount_cents}",
+        )
+        new_total_refunded = authorization.total_refunded_cents + refund_amount_cents
+        self._repository.record_refund(authorization_id, refund_amount_cents, new_total_refunded)
+
+        self._notifications.send_card_refund_confirmation(authorization.account_id, refund_amount_cents)
+        logger.info(
+            "card authorization refunded",
+            extra={"authorization_id": authorization_id, "refund_amount_cents": refund_amount_cents,
+                   "total_refunded_cents": new_total_refunded},
+        )
 
     def void_authorization(self, authorization_id: int) -> None:
         """Releases a held authorization without capturing it (the
