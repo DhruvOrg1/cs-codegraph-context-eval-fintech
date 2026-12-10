@@ -61,6 +61,7 @@ _SIGNAL_WEIGHTS = {
     "repeated_failed_authentication": 30,
     "concentrated_single_payee": 20,
     "ip_country_account_mismatch": 25,
+    "new_device_high_value": 20,
 }
 
 
@@ -343,6 +344,32 @@ def ip_country_account_mismatch_check(context: TransferRiskContext) -> RiskSigna
     return None
 
 
+# Lower large-amount bar used specifically for the new-device check below:
+# a transfer doesn't need to hit our usual large-amount threshold to be
+# worth flagging when it's also coming from a device we've never seen.
+LARGE_AMOUNT_THRESHOLD_CENTS = 5_000_00
+
+
+def new_device_high_value_check(context: TransferRiskContext) -> RiskSignal | None:
+    """`device_fingerprint_mismatch_check` only fires when there's a known
+    prior fingerprint to compare against -- by design, it stays silent for
+    an account's very first transaction from any device. This rule closes
+    that gap: a brand-new device (no known fingerprint on file at all) is
+    not suspicious on its own, but combined with a moderately large
+    transfer it's worth a second look, well before our usual large-amount
+    bar."""
+    is_first_ever_device = context.known_device_fingerprint is None
+    if is_first_ever_device and context.amount_cents >= LARGE_AMOUNT_THRESHOLD_CENTS:
+        return RiskSignal(
+            name="new_device_high_value", weight=_SIGNAL_WEIGHTS["new_device_high_value"],
+            reason=(
+                f"First transfer ever seen from this account with no known device on file, "
+                f"amount {context.amount_cents} cents"
+            ),
+        )
+    return None
+
+
 _ALL_RULES = [
     velocity_check,
     large_amount_check,
@@ -360,6 +387,7 @@ _ALL_RULES = [
     repeated_failed_authentication_check,
     concentrated_single_payee_check,
     ip_country_account_mismatch_check,
+    new_device_high_value_check,
 ]
 
 
@@ -394,6 +422,12 @@ class RiskScorer:
         if score >= REVIEW_SCORE_THRESHOLD:
             return RiskDecisionAction.REVIEW
         return RiskDecisionAction.ALLOW
+
+    @staticmethod
+    def list_active_rules() -> list[str]:
+        """Every currently-active rule's name, for the fraud-ops
+        rule-audit endpoint referenced in this module's docstring."""
+        return [rule.__name__ for rule in _ALL_RULES]
 
     @staticmethod
     def explain(decision: RiskDecision) -> dict:

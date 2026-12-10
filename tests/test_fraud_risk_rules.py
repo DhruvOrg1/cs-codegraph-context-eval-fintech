@@ -108,3 +108,17 @@ def test_concentrated_single_payee_triggers_with_enough_history():
 def test_repeated_failed_authentication_triggers_signal():
     decision = RiskScorer().score(_base_context(failed_authentication_attempts_today=4))
     assert any(s.name == "repeated_failed_authentication" for s in decision.signals)
+
+
+def test_new_device_high_value_triggers_with_no_known_fingerprint():
+    decision = RiskScorer().score(
+        _base_context(known_device_fingerprint=None, current_device_fingerprint="dev-9", amount_cents=6_000_00)
+    )
+    assert any(s.name == "new_device_high_value" for s in decision.signals)
+
+
+def test_new_device_high_value_does_not_fire_for_known_device():
+    decision = RiskScorer().score(
+        _base_context(known_device_fingerprint="dev-1", current_device_fingerprint="dev-1", amount_cents=6_000_00)
+    )
+    assert not any(s.name == "new_device_high_value" for s in decision.signals)
