@@ -74,7 +74,7 @@ def test_withdrawal_rejects_insufficient_funds(engine):
 
 def test_transfer_moves_money_between_accounts(engine):
     engine.post_deposit(account_id=1, amount_cents=1000, idempotency_key="dep1")
-    engine.post_transfer(from_account_id=1, to_account_id=2, amount_cents=300, idempotency_key="tx1")
+    engine.post_transfer(from_account_id=1, to_account_id=2, amount_cents=300, idempotency_key="tx1", channel="internal")
     assert engine.get_account_balance(1) == 700
     assert engine.get_account_balance(2) == 300
 
@@ -82,7 +82,7 @@ def test_transfer_moves_money_between_accounts(engine):
 def test_transfer_to_self_raises():
     engine = PostingEngine(FakeLedgerRepository())
     with pytest.raises(ValueError):
-        engine.post_transfer(from_account_id=1, to_account_id=1, amount_cents=100, idempotency_key="tx1")
+        engine.post_transfer(from_account_id=1, to_account_id=1, amount_cents=100, idempotency_key="tx1", channel="internal")
 
 
 def test_idempotent_replay_returns_same_entry(engine):
@@ -100,7 +100,7 @@ def test_reversal_nets_original_entry_to_zero(engine):
 
 def test_every_posted_entry_is_balanced(engine):
     engine.post_deposit(account_id=1, amount_cents=500, idempotency_key="dep1")
-    entry = engine.post_transfer(from_account_id=1, to_account_id=2, amount_cents=250, idempotency_key="tx1")
+    entry = engine.post_transfer(from_account_id=1, to_account_id=2, amount_cents=250, idempotency_key="tx1", channel="internal")
     PostingEngine.validate_entry_is_balanced(entry)  # should not raise
 
 

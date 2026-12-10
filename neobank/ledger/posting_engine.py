@@ -138,12 +138,18 @@ class PostingEngine:
         to_account_id: int,
         amount_cents: int,
         idempotency_key: str,
+        channel: str,
         description: str = "",
     ) -> Entry:
         """Moves money between two NeoBank accounts in a single balanced
         entry: a debit on `from_account_id`, a credit on `to_account_id`.
         Raises InsufficientFundsError if the source account cannot cover
-        the amount."""
+        the amount.
+
+        `channel` records where this transfer originated (e.g.
+        "internal", "external", "overdraft_protection", "scheduled") so
+        that transfer-volume analytics can be broken down by origin --
+        required for every caller as of the new reporting requirement."""
         require_positive_cents(amount_cents, "amount_cents")
         if from_account_id == to_account_id:
             raise ValueError("Cannot transfer an account to itself")
@@ -161,7 +167,7 @@ class PostingEngine:
             entry = self._ledger.insert_entry(
                 transaction_type=TransactionType.TRANSFER,
                 idempotency_key=idempotency_key,
-                description=description or f"Transfer of {amount_cents} cents",
+                description=description or f"Transfer of {amount_cents} cents ({channel})",
                 postings=[
                     (from_account_id, PostingDirection.DEBIT, amount_cents),
                     (to_account_id, PostingDirection.CREDIT, amount_cents),
@@ -171,7 +177,7 @@ class PostingEngine:
             "posted transfer",
             extra={
                 "from_account_id": from_account_id, "to_account_id": to_account_id,
-                "amount_cents": amount_cents, "entry_id": entry.id,
+                "amount_cents": amount_cents, "entry_id": entry.id, "channel": channel,
             },
         )
         return entry
